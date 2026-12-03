@@ -1,0 +1,42 @@
+name: Publish birthday page
+on:
+  push:
+    branches: [main]
+    paths: [birthday-page.zip, .github/workflows/pages.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+      - name: Assemble the birthday page
+        shell: bash
+        run: |
+          unzip -q birthday-page.zip -d dist
+          mkdir -p dist/vendor/mediapipe/wasm
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task' --output dist/vendor/mediapipe/hand_landmarker.task
+          bundle="$(npm pack @mediapipe/tasks-vision@1.2.3 --ignore-scripts --silent --pack-destination "$RUNNER_TEMP")"
+          tar -xzf "$RUNNER_TEMP/$bundle" -C dist/vendor/mediapipe/wasm --strip-components=2 package/wasm/vision_wasm_module_internal.js package/wasm/vision_wasm_module_internal.wasm
+          sha256sum --check <<'CHECKSUMS'
+          fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1  dist/vendor/mediapipe/hand_landmarker.task
+          d29996249490361715c769c6a49b43ad47e6ac9a28a8e8bce8d02b238e897851  dist/vendor/mediapipe/wasm/vision_wasm_module_internal.js
+          a269e84b12aefc93c9d6a4d62b01f41e5434a9fa941533bb8e75b1e3d1669e46  dist/vendor/mediapipe/wasm/vision_wasm_module_internal.wasm
+          CHECKSUMS
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - uses: actions/deploy-pages@v5
+        id: publish
